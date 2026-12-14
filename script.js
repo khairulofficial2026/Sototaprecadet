@@ -1,752 +1,642 @@
-// ---- কনফিগ ----
-// META_COLUMNS: এগুলো বিষয় (subject) হিসেবে গণ্য হবে না, বাকি সব কলাম বিষয় হিসেবে দেখানো হবে
-const META_COLUMNS = [
-  "class", "roll", "name",
-  "father", "father name", "father's name", "fathers name",
-  "session", "dob", "date of birth",
-  "attendance",
-  "mt2",
-  "remarks", "gpa", "result",
-  "percentage", "total", "grand total", "average", "merit", "rank"
-];
+// ================================================================
+// script.js — সততা প্রি-ক্যাডেট স্কুল ফলাফল পোর্টাল (নতুন মার্কশিট ডিজাইন)
+// সব তথ্য Google Sheet + config.js থেকে আসে
+// ================================================================
 
 let allRows = [];
-let isAdminLoggedIn = false;
 let currentRow = null;
-let studentMeritData = {}; // মেরিট ডেটা স্টোর করবে: "Class" -> { roll: { rank, totalObtained, merit } }
+let studentMeritData = {}; // "class" -> { roll: { rank, avgGPA, merit } }
 
-const classSelect      = document.getElementById("classSelect");
-const rollInput        = document.getElementById("rollInput");
-const searchBtn        = document.getElementById("searchBtn");
-const statusMsg        = document.getElementById("statusMsg");
-const printBtn          = document.getElementById("printBtn");
-const downloadBtn       = document.getElementById("downloadBtn");
-const downloadStatus    = document.getElementById("downloadStatus");
-const reportContainer   = document.getElementById("reportContainer");
-
-const viewRoutineBtn    = document.getElementById("viewRoutineBtn");
-const routineBackBtn    = document.getElementById("routineBackBtn");
-const routinePrintBtn   = document.getElementById("routinePrintBtn");
-const routineContainer  = document.getElementById("routineContainer");
-
-const adminBackBtn     = document.getElementById("adminBackBtn");
-const adminLogin       = document.getElementById("adminLogin");
-const adminControls    = document.getElementById("adminControls");
-const adminPassword    = document.getElementById("adminPassword");
-const adminLoginBtn    = document.getElementById("adminLoginBtn");
-const adminLoginMsg    = document.getElementById("adminLoginMsg");
-const adminClassSelect = document.getElementById("adminClassSelect");
-const adminPrintBtn    = document.getElementById("adminPrintBtn");
-const adminStatusMsg   = document.getElementById("adminStatusMsg");
-const adminPrintArea   = document.getElementById("adminPrintArea");
+const $ = id => document.getElementById(id);
+const classSelect = $("classSelect"), rollInput = $("rollInput"), searchBtn = $("searchBtn"),
+      statusMsg = $("statusMsg"), printBtn = $("printBtn"), downloadBtn = $("downloadBtn"),
+      downloadStatus = $("downloadStatus"), reportContainer = $("reportContainer"),
+      viewRoutineBtn = $("viewRoutineBtn"), routineBackBtn = $("routineBackBtn"),
+      routinePrintBtn = $("routinePrintBtn"), routineContainer = $("routineContainer"),
+      adminBackBtn = $("adminBackBtn"), adminLogin = $("adminLogin"), adminControls = $("adminControls"),
+      adminPassword = $("adminPassword"), adminLoginBtn = $("adminLoginBtn"), adminLoginMsg = $("adminLoginMsg"),
+      adminClassSelect = $("adminClassSelect"), adminPrintBtn = $("adminPrintBtn"),
+      adminStatusMsg = $("adminStatusMsg"), adminPrintArea = $("adminPrintArea");
 
 const BN_DIGITS = ["০","১","২","৩","৪","৫","৬","৭","৮","৯"];
 const BN_MONTHS = ["জানুয়ারি","ফেব্রুয়ারি","মার্চ","এপ্রিল","মে","জুন","জুলাই","আগস্ট","সেপ্টেম্বর","অক্টোবর","নভেম্বর","ডিসেম্বর"];
+const FONT_CLASS_MAP = { "tiro-bangla":"tiro-bangla-font", "hind-siliguri":"hind-siliguri-font", "baloo-da-2":"baloo-da-2-font" };
 
-// ফন্ট ম্যাপিং - বাংলা সংখ্যার জন্য কাস্টম ফন্ট
-const FONT_CLASS_MAP = {
-  "tiro-bangla": "tiro-bangla-font",
-  "hind-siliguri": "hind-siliguri-font",
-  "baloo-da-2": "baloo-da-2-font",
-  "default": "tiro-bangla-font"
-};
-
-function toBnDigits(str){
-  const fontClass = FONT_CLASS_MAP[typeof BENGALI_NUMBER_FONT !== 'undefined' ? BENGALI_NUMBER_FONT : 'tiro-bangla'] || FONT_CLASS_MAP["default"];
-  const bnStr = String(str).replace(/[0-9]/g, d => BN_DIGITS[d]);
-  return `<span class="bn-number ${fontClass}">${bnStr}</span>`;
-}
-
-function norm(key){
-  return String(key || "").trim().toLowerCase();
-}
-
-function getSubjectDensityClass(subjectCount){
-  if(subjectCount >= 18) return "subjects-18";
-  if(subjectCount >= 15) return "subjects-15";
-  if(subjectCount >= 12) return "subjects-12";
-  return "subjects-normal";
-}
-
-// র‍্যাঙ্ক থেকে মেরিট লেবেল তৈরি করা (1 → 1st, 2 → 2nd, 3 → 3rd, ইত্যাদি)
-function generateMeritLabel(rank) {
-  if (!rank) return null;
-
-  const lastDigit = rank % 10;
-  const lastTwoDigits = rank % 100;
-
-  // 11, 12, 13 এর জন্য বিশেষ ক্ষেত্রে "th" ব্যবহার হবে
-  if (lastTwoDigits >= 11 && lastTwoDigits <= 13) {
-    return rank + "th Merit";
-  }
-
-  switch (lastDigit) {
-    case 1: return rank + "st Merit";
-    case 2: return rank + "nd Merit";
-    case 3: return rank + "rd Merit";
-    default: return rank + "th Merit";
-  }
-}
-
-// বাংলাদেশ গ্রেডিং সিস্টেম অনুযায়ী গ্রেড হিসাব
-function gradeFromPercent(pct){
-  if(pct >= 80) return {grade:"A+", point:5.00};
-  if(pct >= 70) return {grade:"A",  point:4.00};
-  if(pct >= 60) return {grade:"A-", point:3.50};
-  if(pct >= 50) return {grade:"B",  point:3.00};
-  if(pct >= 40) return {grade:"C",  point:2.00};
-  if(pct >= 33) return {grade:"D",  point:1.00};
-  return {grade:"F", point:0.00};
-}
-
-function issueTimestamp(){
-  const now = new Date();
-  const dateStr = `${toBnDigits(now.getDate())}-${toBnDigits(String(now.getMonth()+1).padStart(2,"0"))}-${toBnDigits(now.getFullYear())}`;
-  let hours = now.getHours();
-  hours = hours % 12 || 12;
-  const timeStr = `${toBnDigits(String(hours).padStart(2,"0"))}:${toBnDigits(String(now.getMinutes()).padStart(2,"0"))}`;
-  return `ইস্যুর তারিখ: ${dateStr} সময়: ${timeStr}`;
-}
-
-// একটি বিষয়ের জন্য কলাম-কী গুলো বের করা (SUBJECT_LABELS ভিত্তিক)
-function getSubjectKeys(){
-  return Object.keys(SUBJECT_LABELS);
-}
-
-// একটি স্টুডেন্ট রো থেকে একটি বিষয়ের সব তথ্য বের করা: OBTAINED, MT2, MAX,
-// এবং TOTAL/%/GRADE/RESULT — এগুলো Sheet-এ দেওয়া থাকলে সরাসরি সেটাই ব্যবহার
-// হবে (তুমি সূত্র দিয়ে বসালে), না থাকলে ওয়েবসাইট নিজে হিসাব করে দেবে।
-function getSubjectMarks(row, subjectKey){
-  const mt2Suffix     = typeof MT2_COLUMN_SUFFIX !== "undefined" ? MT2_COLUMN_SUFFIX : " mt2";
-  const maxSuffix      = typeof MAX_COLUMN_SUFFIX !== "undefined" ? MAX_COLUMN_SUFFIX : " max";
-  const totalSuffix    = typeof TOTAL_COLUMN_SUFFIX !== "undefined" ? TOTAL_COLUMN_SUFFIX : " total";
-  const percentSuffix  = typeof PERCENT_COLUMN_SUFFIX !== "undefined" ? PERCENT_COLUMN_SUFFIX : " %";
-  const gradeSuffix    = typeof GRADE_COLUMN_SUFFIX !== "undefined" ? GRADE_COLUMN_SUFFIX : " grade";
-  const resultSuffix   = typeof RESULT_COLUMN_SUFFIX !== "undefined" ? RESULT_COLUMN_SUFFIX : " result";
-  const defaultMax     = typeof DEFAULT_MAX_MARKS !== "undefined" ? DEFAULT_MAX_MARKS : 100;
-
-  const obtained = parseFloat(row[subjectKey]);
-  const mt2 = parseFloat(row[subjectKey + mt2Suffix]);
-  const maxFromSheet = parseFloat(row[subjectKey + maxSuffix]);
-  const hasAny = !isNaN(obtained) || !isNaN(mt2);
-
-  const max = isNaN(maxFromSheet) ? defaultMax : maxFromSheet;
-  const cleanObtained = isNaN(obtained) ? 0 : obtained;
-  const cleanMt2 = isNaN(mt2) ? 0 : mt2;
-
-  // TOTAL: Sheet-এ দেওয়া থাকলে সেটাই, নাহলে OBTAINED+MT2
-  const totalFromSheet = parseFloat(row[subjectKey + totalSuffix]);
-  const total = isNaN(totalFromSheet) ? (cleanObtained + cleanMt2) : totalFromSheet;
-
-  // %: Sheet-এ দেওয়া থাকলে সেটাই, নাহলে TOTAL/MAX*100
-  const pctFromSheet = parseFloat(row[subjectKey + percentSuffix]);
-  const pct = isNaN(pctFromSheet) ? (max ? (total / max) * 100 : 0) : pctFromSheet;
-
-  // GRADE: Sheet-এ দেওয়া থাকলে সেটাই, নাহলে পার্সেন্টেজ অনুযায়ী হিসাব
-  const gradeFromSheet = (row[subjectKey + gradeSuffix] || "").trim();
-  const grade = gradeFromSheet ? gradeFromSheet : gradeFromPercent(pct).grade;
-
-  // RESULT: Sheet-এ দেওয়া থাকলে সেটাই, নাহলে পার্সেন্টেজ অনুযায়ী হিসাব
-  const resultFromSheet = (row[subjectKey + resultSuffix] || "").trim();
-  let result;
-  if(resultFromSheet){
-    const rNorm = resultFromSheet.toLowerCase();
-    result = (rNorm === "fail" || rNorm === "ফেল") ? "FAIL" : "PASS";
-  } else {
-    result = pct >= 33 ? "PASS" : "FAIL";
-  }
-
+function getCfg(){
   return {
-    obtained: cleanObtained,
-    mt2: cleanMt2,
-    max,
-    total,
-    pct,
-    grade,
-    result,
-    hasAny
+    useBn:   typeof USE_BENGALI_NUMBERS !== "undefined" ? USE_BENGALI_NUMBERS : true,
+    numFont: typeof BENGALI_NUMBER_FONT !== "undefined" ? BENGALI_NUMBER_FONT : "tiro-bangla",
+    scale:   typeof GRADE_SCALE !== "undefined" ? GRADE_SCALE : [
+      { grade:"A+", min:80, max:100, point:5.00 },
+      { grade:"A",  min:60, max:79,  point:4.00 },
+      { grade:"B",  min:40, max:59,  point:3.00 },
+      { grade:"C",  min:33, max:39,  point:2.00 },
+      { grade:"F",  min:0,  max:32,  point:0.00 }
+    ],
+    pubDate: typeof RESULT_PUBLISH_DATE !== "undefined" ? RESULT_PUBLISH_DATE : ""
   };
 }
 
-// একজন স্টুডেন্টের Attendance নম্বর বের করা (টোটালে যোগ হওয়ার জন্য)
-function getCombinedAttendance(row){
-  if(typeof ATTENDANCE_ADD_TO_TOTAL === "undefined" || !ATTENDANCE_ADD_TO_TOTAL) return null;
-  const val = parseFloat(row["attendance"]);
-  if(isNaN(val)) return null;
-  const max = typeof ATTENDANCE_MAX_MARKS !== "undefined" ? ATTENDANCE_MAX_MARKS : 10;
-  return { obtained: val, max: max };
+function toBnDigits(str){
+  const c = getCfg();
+  const fontClass = FONT_CLASS_MAP[c.numFont] || "tiro-bangla-font";
+  const out = c.useBn ? String(str).replace(/[0-9]/g, d => BN_DIGITS[d]) : str;
+  return `<span class="bn-number ${fontClass}">${out}</span>`;
 }
 
-// ============ মেরিট সিস্টেম: সব শিক্ষার্থীকে র‍্যাঙ্ক অনুযায়ী মেরিট দেওয়া ============
+// NFC: বাংলা "য়" দুইভাবে টাইপ হতে পারে — দুটোকেই এক করে মেলানোর জন্য
+function norm(key){ return String(key || "").normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase(); }
+
+function isNoGradeClass(cls){
+  const list = typeof NO_GRADE_CLASSES !== "undefined" ? NO_GRADE_CLASSES : [];
+  return list.some(c => norm(c) === norm(cls));
+}
+
+function generateMeritLabel(rank){
+  if(!rank) return null;
+  const l = rank % 10, l2 = rank % 100;
+  if(l2 >= 11 && l2 <= 13) return rank + "th Merit";
+  return rank + (l === 1 ? "st" : l === 2 ? "nd" : l === 3 ? "rd" : "th") + " Merit";
+}
+
+// গ্রেড হিসাব — GRADE_SCALE অনুযায়ী (মার্কশিটের গ্রেড টেবিলও একই স্কেল থেকে তৈরি হয়)
+function gradeFromPercent(pct){
+  for(const s of getCfg().scale){
+    if(pct >= s.min) return { grade: s.grade, point: s.point };
+  }
+  return { grade: "F", point: 0 };
+}
+function gradeFromGPA(gpa){
+  for(const s of getCfg().scale){
+    if(gpa >= s.point) return s.grade;
+  }
+  return "F";
+}
+
+function issueTimestamp(){
+  const n = new Date();
+  const d = `${toBnDigits(n.getDate())}-${toBnDigits(String(n.getMonth()+1).padStart(2,"0"))}-${toBnDigits(n.getFullYear())}`;
+  const h = n.getHours() % 12 || 12;
+  const t = `${toBnDigits(String(h).padStart(2,"0"))}:${toBnDigits(String(n.getMinutes()).padStart(2,"0"))}`;
+  return `ইস্যুর তারিখ: ${d} সময়: ${t}`;
+}
+
+function publishDate(){
+  const p = getCfg().pubDate;
+  if(p) return p;
+  const n = new Date();
+  return `${toBnDigits(n.getDate())} ${BN_MONTHS[n.getMonth()]} ${toBnDigits(n.getFullYear())}`;
+}
+
+// মার্কশিট সিরিয়াল: ক্লাসের কোড + রোল (যেমন C52026120 + 11 = C5202612011)
+// ক্লাসের নাম থেকে কোড: "ফাইভ"/"Five"/"Class 5"/"৫ম" → 5, "Cadet Two" → 2, "প্লে" → P, "নার্সারী" → N
+const CLASS_WORD_CODES = [
+  ["nursery","N"],["নার্সারী","N"],["নার্সারি","N"],["play","P"],["প্লে","P"],["kg","K"],["কেজি","K"],
+  ["seven","7"],["সেভেন","7"],["সপ্তম","7"],["eight","8"],["এইট","8"],["অষ্টম","8"],
+  ["one","1"],["ওয়ান","1"],["প্রথম","1"],["two","2"],["টু","2"],["দ্বিতীয়","2"],
+  ["three","3"],["থ্রি","3"],["তৃতীয়","3"],["four","4"],["ফোর","4"],["চতুর্থ","4"],
+  ["five","5"],["ফাইভ","5"],["পঞ্চম","5"],["six","6"],["সিক্স","6"],["ষষ্ঠ","6"]
+];
+function classCode(cls){
+  const n = norm(cls).replace(/[০-৯]/g, c => BN_DIGITS.indexOf(c));
+  const d = n.match(/\d+/);
+  if(d) return String(parseInt(d[0], 10));
+  const hit = CLASS_WORD_CODES.find(([w]) => n.includes(norm(w)));
+  return hit ? hit[1] : n.replace(/[^a-z\u0980-\u09ff]/g, "").slice(0, 2).toUpperCase();
+}
+
+// মার্কশিট সিরিয়াল = C + ক্লাস কোড + সাল + পরীক্ষার কোড + রোল (যেমন C5 2026 120 11 → C5202612011)
+// config.js-এর SERIAL_CODES-এ কোনো ক্লাসের কোড নিজে দিলে সেটাই ব্যবহার হবে
+function getSerialNo(row){
+  if(!row["class"] || !row["roll"]) return "";
+  const pad = typeof SERIAL_ROLL_DIGITS !== "undefined" ? SERIAL_ROLL_DIGITS : 0;
+  const roll = String(row["roll"]).trim().padStart(pad, "0");
+  const custom = typeof SERIAL_CODES !== "undefined" ? SERIAL_CODES : {};
+  const key = Object.keys(custom).find(k => norm(k) === norm(row["class"]));
+  if(key) return custom[key] + roll;
+  const year = typeof SERIAL_YEAR !== "undefined" ? SERIAL_YEAR : new Date().getFullYear();
+  const exam = typeof SERIAL_EXAM_CODE !== "undefined" ? SERIAL_EXAM_CODE : "";
+  return "C" + classCode(row["class"]) + year + exam + roll;
+}
+
+// স্বাক্ষর: শ্রেণি শিক্ষকের স্বাক্ষর ক্লাস অনুযায়ী (নাম বা ক্লাস কোড মিললেই হবে, যেমন "ফোর" = "Four" = "Class 4")
+function getTeacherSign(row){
+  if(typeof TEACHER_SIGNS === "undefined") return "";
+  const key = Object.keys(TEACHER_SIGNS).find(k =>
+    norm(k) === norm(row["class"]) || classCode(k) === classCode(row["class"]));
+  return key ? TEACHER_SIGNS[key] : "";
+}
+function signImg(src, extraClass){
+  return src ? `<img class="ms-sign-img ${extraClass || ""}" src="${src}" alt="" onerror="this.style.display='none'">` : "";
+}
+// config.js থেকে স্বাক্ষর ও QR-এর সাইজ (না থাকলে ডিফল্ট)
+function sizeCfg(){
+  const num = (v, d) => { const n = parseFloat(v); return isNaN(n) || n <= 0 ? d : n; };
+  return {
+    teacher:   num(typeof TEACHER_SIGN_HEIGHT   !== "undefined" ? TEACHER_SIGN_HEIGHT   : null, 34),
+    principal: num(typeof PRINCIPAL_SIGN_HEIGHT !== "undefined" ? PRINCIPAL_SIGN_HEIGHT : null, 34),
+    qr:        num(typeof QR_CODE_SIZE          !== "undefined" ? QR_CODE_SIZE          : null, 58)
+  };
+}
+
+// QR-এর লিংক: সিরিয়াল থাকলে ?verify=সিরিয়াল, না থাকলে ?class=..&roll=..
+function getVerifyUrl(row){
+  const base = (typeof SITE_URL !== "undefined" && SITE_URL) ? SITE_URL.replace(/\/+$/, "") : location.origin;
+  const serial = getSerialNo(row);
+  return serial
+    ? `${base}/portal.html?verify=${encodeURIComponent(serial)}`
+    : `${base}/portal.html?class=${encodeURIComponent(row["class"] || "")}&roll=${encodeURIComponent(row["roll"] || "")}`;
+}
+
+function getSubjectKeys(){ return Object.keys(SUBJECT_LABELS); }
+
+// একটি বিষয়ের সব তথ্য — Sheet-এ total/%/grade/gpa/result থাকলে সেটাই, না থাকলে নিজে হিসাব
+function getSubjectMarks(row, key){
+  const S = {
+    mt2:    typeof MT2_COLUMN_SUFFIX     !== "undefined" ? MT2_COLUMN_SUFFIX     : " mt2",
+    max:    typeof MAX_COLUMN_SUFFIX     !== "undefined" ? MAX_COLUMN_SUFFIX     : " max",
+    total:  typeof TOTAL_COLUMN_SUFFIX   !== "undefined" ? TOTAL_COLUMN_SUFFIX   : " total",
+    pct:    typeof PERCENT_COLUMN_SUFFIX !== "undefined" ? PERCENT_COLUMN_SUFFIX : " %",
+    grade:  typeof GRADE_COLUMN_SUFFIX   !== "undefined" ? GRADE_COLUMN_SUFFIX   : " grade",
+    result: typeof RESULT_COLUMN_SUFFIX  !== "undefined" ? RESULT_COLUMN_SUFFIX  : " result",
+    point:  typeof POINT_COLUMN_SUFFIX   !== "undefined" ? POINT_COLUMN_SUFFIX   : " gpa"
+  };
+  const defMax = typeof DEFAULT_MAX_MARKS !== "undefined" ? DEFAULT_MAX_MARKS : 100;
+
+  const obtained = parseFloat(row[key]);
+  const mt2 = parseFloat(row[key + S.mt2]);
+  const maxS = parseFloat(row[key + S.max]);
+  const hasAny = !isNaN(obtained) || !isNaN(mt2);
+  const max = isNaN(maxS) ? defMax : maxS;
+  const ob = isNaN(obtained) ? 0 : obtained;
+  const m2 = isNaN(mt2) ? 0 : mt2;
+
+  const totS = parseFloat(row[key + S.total]);
+  const total = isNaN(totS) ? ob + m2 : totS;
+  const pctS = parseFloat(row[key + S.pct]);
+  const pct = isNaN(pctS) ? (max ? total / max * 100 : 0) : pctS;
+  const gS = (row[key + S.grade] || "").trim();
+  const grade = gS || gradeFromPercent(pct).grade;
+  const pS = parseFloat(row[key + S.point]);
+  const point = isNaN(pS) ? gradeFromPercent(pct).point : pS;
+  const rS = (row[key + S.result] || "").trim().toLowerCase();
+  const result = rS ? ((rS === "fail" || rS === "ফেল") ? "FAIL" : "PASS") : (pct >= 33 ? "PASS" : "FAIL");
+
+  return { obtained: ob, mt2: m2, hasMt2: !isNaN(mt2), max, total, pct, grade, point, result, hasAny };
+}
+
+function getCombinedAttendance(row){
+  if(typeof ATTENDANCE_ADD_TO_TOTAL === "undefined" || !ATTENDANCE_ADD_TO_TOTAL) return null;
+  const v = parseFloat(row["attendance"]);
+  if(isNaN(v)) return null;
+  return { obtained: v, max: typeof ATTENDANCE_MAX_MARKS !== "undefined" ? ATTENDANCE_MAX_MARKS : 10 };
+}
+
+// একজন শিক্ষার্থীর সব লাইন (বিষয় + উপস্থিতি) এবং মোট হিসাব — মার্কশিট ও মেরিট দুটোতেই একই হিসাব
+function computeStudent(row){
+  const items = [];
+  let totalObtained = 0, totalMax = 0, totalPoints = 0, count = 0, failCount = 0;
+
+  getSubjectKeys().forEach(key => {
+    const m = getSubjectMarks(row, key);
+    if(!m.hasAny) return;
+    if(m.result === "FAIL") failCount++;
+    totalObtained += m.total; totalMax += m.max; totalPoints += m.point; count++;
+    items.push({ label: SUBJECT_LABELS[key] || key, mt2: m.hasMt2 ? m.mt2 : null, sem: m.obtained,
+                 total: m.total, point: m.point, grade: m.grade, result: m.result });
+  });
+
+  // উপস্থিতি: নম্বর টোটালে ও পয়েন্ট GPA-তে যোগ হবে, কিন্তু ফেল করলেও পুরো রেজাল্ট FAILED হবে না
+  const att = getCombinedAttendance(row);
+  if(att){
+    const pct = att.obtained / att.max * 100;
+    const g = gradeFromPercent(pct);
+    totalObtained += att.obtained; totalMax += att.max; totalPoints += g.point; count++;
+    items.push({ label: typeof ATTENDANCE_LABEL !== "undefined" ? ATTENDANCE_LABEL : "উপস্থিতি",
+                 mt2: null, sem: att.obtained, total: att.obtained, point: g.point, grade: g.grade,
+                 result: pct >= 33 ? "PASS" : "FAIL" });
+  }
+
+  return { items, totalObtained, totalMax, failCount, avgGPA: count ? totalPoints / count : 0 };
+}
+
+// ============ মেরিট ============
+// নিয়ম: পাস করা আগে > Total বেশি > GPA বেশি > সব সমান হলে একই Rank
 function calculateMeritForAllClasses(){
   studentMeritData = {};
+  if(typeof ENABLE_MERIT_SYSTEM === "undefined" || !ENABLE_MERIT_SYSTEM) return;
+  const limit = typeof MERIT_POSITION_LIMIT !== "undefined" ? MERIT_POSITION_LIMIT : 99999;
+  const classes = [...new Set(allRows.map(r => r["class"]).filter(Boolean))];
 
-  if(!ENABLE_MERIT_SYSTEM) return;
+  classes.forEach(cls => {
+    const list = allRows.filter(r => norm(r["class"]) === norm(cls))
+      .map(row => ({ row, ...computeStudent(row) }));
 
-  const classesList = [...new Set(allRows.map(r => r["class"]).filter(Boolean))];
-  const subjectKeys = getSubjectKeys();
-
-  classesList.forEach(cls => {
-    const classStudents = allRows.filter(r => norm(r["class"]) === norm(cls));
-
-    const studentsWithTotal = classStudents.map(row => {
-      let totalObtained = 0;
-      subjectKeys.forEach(key => {
-        const marks = getSubjectMarks(row, key);
-        if(marks.hasAny) totalObtained += marks.total;
-      });
-      const attendance = getCombinedAttendance(row);
-      if(attendance) totalObtained += attendance.obtained;
-      return { row, totalObtained };
+    list.sort((a, b) => {
+      if((a.failCount > 0) !== (b.failCount > 0)) return a.failCount > 0 ? 1 : -1;
+      if(b.totalObtained !== a.totalObtained) return b.totalObtained - a.totalObtained;
+      return b.avgGPA - a.avgGPA;
     });
 
-    studentsWithTotal.sort((a, b) => b.totalObtained - a.totalObtained);
-
-    studentMeritData[norm(cls)] = {};
-    studentsWithTotal.forEach((item, index) => {
-      const roll = item.row["roll"];
-      const rank = index + 1;
-      const meritLabel = generateMeritLabel(rank);
-      studentMeritData[norm(cls)][roll] = {
-        rank: rank,
-        totalObtained: item.totalObtained,
-        merit: rank <= MERIT_POSITION_LIMIT ? meritLabel : null
-      };
+    const map = studentMeritData[norm(cls)] = {};
+    let lastRank = 0;
+    list.forEach((it, i) => {
+      const p = list[i - 1];
+      const same = p && (p.failCount > 0) === (it.failCount > 0) &&
+                   p.totalObtained === it.totalObtained && p.avgGPA === it.avgGPA;
+      const rank = same ? lastRank : i + 1;
+      lastRank = rank;
+      map[it.row["roll"]] = { rank, avgGPA: it.avgGPA, merit: rank <= limit ? generateMeritLabel(rank) : null };
     });
   });
 }
 
-// র‍্যাঙ্ক অনুযায়ী রিমার্কস বের করা
-function getRemarksForStudent(rank, anyFail){
-  if(anyFail){
-    return REMARKS_BY_RANK["fail"] || "আরও পরিশ্রম করে পরবর্তী পরীক্ষায় ভালো ফলাফল করতে হবে।";
+// অগ্রাধিকার: ফেল > আগের পরীক্ষার তুলনায় র‍্যাঙ্ক পরিবর্তন > REMARKS_BY_RANK
+function getRemarksForStudent(rank, anyFail, prevRank){
+  if(anyFail) return REMARKS_BY_RANK["fail"] || "আরও পরিশ্রম করে পরবর্তী পরীক্ষায় ভালো ফলাফল করতে হবে।";
+  if(rank && prevRank && typeof REMARKS_BY_CHANGE !== "undefined"){
+    if(rank < prevRank) return REMARKS_BY_CHANGE.improved;
+    if(rank > prevRank) return REMARKS_BY_CHANGE.dropped;
+    return REMARKS_BY_CHANGE.same;
   }
-  if(rank && REMARKS_BY_RANK[String(rank)]){
-    return REMARKS_BY_RANK[String(rank)];
-  }
+  if(rank && REMARKS_BY_RANK[String(rank)]) return REMARKS_BY_RANK[String(rank)];
   return REMARKS_BY_RANK["pass"] || "নিয়মিত ক্লাসে উপস্থিত থাকবে। আরও ভালো করার চেষ্টা করবে।";
 }
 
-// ---- একজন স্টুডেন্টের জন্য প্রো রিপোর্ট কার্ডের HTML তৈরি করে ----
+// ============ মার্কশিট (নতুন ডিজাইন) ============
 function buildReportCardHTML(row){
-  const subjectKeys = getSubjectKeys();
-  let totalObtained = 0, totalMax = 0, subjectCount = 0, anyFail = false;
-  let subjectRowsHTML = "";
+  const noGrade = isNoGradeClass(row["class"]);
+  const s = computeStudent(row);
+  const passed = s.failCount === 0;
 
-  subjectKeys.forEach(key => {
-    const marks = getSubjectMarks(row, key);
-    if(!marks.hasAny) return;
-
-    if(marks.result === "FAIL") anyFail = true;
-
-    totalObtained += marks.total;
-    totalMax += marks.max;
-    subjectCount++;
-
-    subjectRowsHTML += `
-      <tr>
-        <td class="subj-name">${SUBJECT_LABELS[key] || key}</td>
-        <td>${toBnDigits(marks.max)}</td>
-        <td>${toBnDigits(marks.obtained)}</td>
-        <td>${toBnDigits(marks.mt2)}</td>
-        <td><b>${toBnDigits(marks.total)}</b></td>
-        <td>${toBnDigits(marks.pct.toFixed(0))}%</td>
-        <td>${marks.grade}</td>
-        <td class="${marks.result === 'PASS' ? 'cell-pass' : 'cell-fail'}">${marks.result}</td>
-      </tr>`;
-  });
-
-  // Attendance (উপস্থিতি) — টোটালে যোগ হওয়া আরেকটা আলাদা লাইন
-  const attendanceMarks = getCombinedAttendance(row);
-  if(attendanceMarks){
-    const attPct = (attendanceMarks.obtained / attendanceMarks.max) * 100;
-    const { grade: attGrade } = gradeFromPercent(attPct);
-    const attResult = attPct >= 33 ? "PASS" : "FAIL";
-    if(attResult === "FAIL") anyFail = true;
-
-    totalObtained += attendanceMarks.obtained;
-    totalMax += attendanceMarks.max;
-    subjectCount++;
-
-    subjectRowsHTML += `
-      <tr>
-        <td class="subj-name">${ATTENDANCE_LABEL}</td>
-        <td>${toBnDigits(attendanceMarks.max)}</td>
-        <td>${toBnDigits(attendanceMarks.obtained)}</td>
-        <td>-</td>
-        <td><b>${toBnDigits(attendanceMarks.obtained)}</b></td>
-        <td>${toBnDigits(attPct.toFixed(0))}%</td>
-        <td>${attGrade}</td>
-        <td class="${attResult === 'PASS' ? 'cell-pass' : 'cell-fail'}">${attResult}</td>
-      </tr>`;
-  }
-
-  const overallPct = subjectCount ? (totalObtained / totalMax) * 100 : 0;
-  const overallGradeObj = gradeFromPercent(overallPct);
-  const overallResult = anyFail ? "FAILED" : "PASSED";
-
-  // মেরিট ইনফরমেশন বের করা
-  const classNorm = norm(row["class"]);
-  const roll = row["roll"];
-  let meritInfo = null;
-  let rank = null;
-
-  if(ENABLE_MERIT_SYSTEM && studentMeritData[classNorm] && studentMeritData[classNorm][roll]){
-    meritInfo = studentMeritData[classNorm][roll];
-    rank = meritInfo.rank;
-  }
+  const meritInfo = studentMeritData[norm(row["class"])] ? studentMeritData[norm(row["class"])][row["roll"]] : null;
+  const rank = meritInfo ? meritInfo.rank : null;
+  const meritText = meritInfo && meritInfo.merit ? meritInfo.merit.replace(/\s*Merit$/i, "") : "-";
+  const showExcellent = typeof EXCELLENT_BADGE_CLASSES !== "undefined" &&
+    EXCELLENT_BADGE_CLASSES.some(c => norm(c) === norm(row["class"])) &&
+    rank && rank <= (typeof EXCELLENT_BADGE_LIMIT !== "undefined" ? EXCELLENT_BADGE_LIMIT : 3);
 
   let remarks = row["remarks"];
   if(!remarks){
-    remarks = getRemarksForStudent(rank, anyFail);
+    const p = parseInt(row["previous rank"], 10);
+    remarks = getRemarksForStudent(rank, !passed, isNaN(p) ? null : p);
   }
+  const serial = getSerialNo(row);
+  const father = row["father's name"] || row["fathers name"] || row["father name"] || row["father"] || "";
+  const resultTag = `<span class="ms-res ${passed ? "" : "ms-fail"}">${passed ? "PASSED" : "FAILED"}</span>`;
+  const gpaCell = noGrade ? resultTag
+    : `${toBnDigits(s.avgGPA.toFixed(2))}<span>${gradeFromGPA(s.avgGPA)}</span>${resultTag}`;
 
-  const studentName = row["name"] || "-";
-  const fatherName = row["father's name"] || row["fathers name"] || row["father name"] || row["father"] || "-";
-  const attendance = row["attendance"] || "-";
+  const subjectRows = s.items.map((it, i) => `
+    <tr>
+      <td class="ms-sub">${it.label}</td>
+      <td>${it.mt2 === null ? "" : toBnDigits(it.mt2)}</td>
+      <td>${toBnDigits(it.sem)}</td>
+      <td class="ms-obt">${toBnDigits(it.total)}</td>
+      <td>${noGrade ? "-" : toBnDigits(it.point.toFixed(2))}</td>
+      <td class="${it.result === "FAIL" ? "ms-fail" : ""}">${noGrade ? it.result : it.grade}</td>
+      ${i === 0 ? `<td rowspan="${s.items.length}" class="ms-gpa">${gpaCell}</td>` : ""}
+    </tr>`).join("");
+
+  const gradeRows = getCfg().scale.map(g =>
+    `<tr><td>${g.grade}</td><td>${g.min}-${g.max}</td><td>${Number(g.point).toFixed(2)}</td></tr>`).join("");
 
   return `
-    <div class="report-outer ${getSubjectDensityClass(subjectCount)}" data-subject-count="${subjectCount}">
-      <div class="report-inner">
-
-        <div class="report-topbar">
-          <div class="photo-box"><img src="logo.png" alt="${SCHOOL_INFO.name} Logo" onerror="this.style.display='none'"></div>
-          <div class="report-header">
-            <h2>${SCHOOL_INFO.name}</h2>
-            <p class="report-address">${SCHOOL_INFO.address} &nbsp;|&nbsp; ${SCHOOL_INFO.email}</p>
-            <p class="report-meta">স্থাপিতঃ${toBnDigits(SCHOOL_INFO.established)}ইং &nbsp;|&nbsp; ${SCHOOL_INFO.examLabel}</p>
-          </div>
-          <div class="stamp-combo ${overallResult === 'PASSED' ? 'pass' : 'fail'}">
-            <span>RESULT</span>
-            <strong>${overallResult === 'PASSED' ? 'PASSED' : 'FAILED'}</strong>
-            ${meritInfo && meritInfo.merit ? `<em>${meritInfo.merit.toUpperCase()}</em>` : ''}
-          </div>
-        </div>
-
-        <div class="info-block">
-        <div class="section-title">Student Information</div>
-        <table class="info-table">
-          <tr>
-            <td><span class="info-label">Student's Name:</span> <span class="info-value">${studentName}</span></td>
-            <td><span class="info-label">Father's Name:</span> <span class="info-value">${fatherName}</span></td>
-          </tr>
-          <tr>
-            <td><span class="info-label">Date Of Birth:</span> <span class="info-value">${row["dob"] || row["date of birth"] || "-"}</span></td>
-            <td><span class="info-label">Academic Year:</span> <span class="info-value">${row["session"] || "-"}</span></td>
-          </tr>
-          <tr>
-            <td><span class="info-label">Class:</span> <span class="info-value">${row["class"] || "-"}</span></td>
-            <td><span class="info-label">Attendance:</span> <span class="info-value">${attendance}</span></td>
-          </tr>
-          <tr>
-            <td><span class="info-label">Class Roll:</span> <span class="info-value">${toBnDigits(row["roll"] || "-")}</span></td>
-            <td><span class="info-label">Merit Position:</span> <span class="info-value">${meritInfo && meritInfo.merit ? meritInfo.merit : '-'}</span></td>
-          </tr>
-        </table>
-        </div>
-
-        <div class="grade-block">
-        <div class="section-title">Grade Sheet</div>
-        <div class="table-scroll">
-        <table class="marks-table">
-          <thead>
-            <tr><th>SUBJECT</th><th>MAX MARKS</th><th>OBTAINED</th><th>MT2</th><th>TOTAL</th><th>%</th><th>GRADE</th><th>RESULT</th></tr>
-          </thead>
-          <tbody>${subjectRowsHTML}</tbody>
-          <tfoot>
-            <tr>
-              <td>GRAND TOTAL:</td>
-              <td>${toBnDigits(totalMax)}</td>
-              <td colspan="2">${toBnDigits(totalObtained)}</td>
-              <td><b>${toBnDigits(totalObtained)}</b></td>
-              <td>${toBnDigits(overallPct.toFixed(0))}%</td>
-              <td>${overallGradeObj.grade}</td>
-              <td class="${overallResult === 'PASSED' ? 'cell-pass' : 'cell-fail'}">${overallResult === 'PASSED' ? 'PASS' : 'FAIL'}</td>
-            </tr>
-          </tfoot>
-        </table>
-        </div>
-        <p class="grade-scale">Grade Scale: A+ (৮০-১০০), A (৭০-৭৯), A- (৬০-৬৯), B (৫০-৫৯), C (৪০-৪৯), D (৩৩-৩৯), F (০-৩২)</p>
-        </div>
-
-        <div class="remarks-box">
-          <span>মন্তব্য (Remarks):</span> <em>${remarks}</em>
-        </div>
-
-        <div class="sign-row">
-          <div><span class="sign-line"></span>অভিভাবকের স্বাক্ষর</div>
-          <div><span class="sign-line"></span>শ্রেণী শিক্ষকের স্বাক্ষর</div>
-          <div><span class="sign-line"></span>অধ্যক্ষের স্বাক্ষর</div>
-        </div>
-
-        <div class="report-footer">
-          <span>এই রিপোর্ট কার্ডটি ডিজিটালভাবে তৈরি করা হয়েছে।</span>
-          <span>${issueTimestamp()}</span>
-        </div>
+  <div class="report-outer" style="--sign-t:${sizeCfg().teacher}px;--sign-p:${sizeCfg().principal}px;--qr:${sizeCfg().qr}px;">
+    <div class="report-inner">
+      <div class="ms-header">
+        <img class="ms-logo" src="${typeof SCHOOL_LOGO !== "undefined" ? SCHOOL_LOGO : "logo.png"}" alt="" onerror="this.style.display='none'">
+        <h2 class="ms-school">${SCHOOL_INFO.name}</h2>
+        ${serial ? `<div class="ms-serial">মার্কশিট নং<b>${serial}</b></div>` : ""}
+        <p class="ms-addr">${SCHOOL_INFO.address} &nbsp;|&nbsp; স্থাপিতঃ ${toBnDigits(SCHOOL_INFO.established)}ইং</p>
+        <p class="ms-addr">${[SCHOOL_INFO.phone ? "যোগাযোগঃ " + SCHOOL_INFO.phone : "", String(SCHOOL_INFO.email || "").trim()].filter(Boolean).join(" &nbsp;|&nbsp; ")}</p>
+        <p class="ms-cls">${row["class"] || ""}</p>
+        <p class="ms-exam">মার্কশিট: ${SCHOOL_INFO.examLabel}</p>
       </div>
-    </div>`;
+
+      <div class="ms-top">
+        <table class="ms-info">
+          <tr><td colspan="2" class="ms-pub">প্রকাশের তারিখ: ${publishDate()}</td></tr>
+          <tr><td colspan="2" class="ms-ttl">শিক্ষার্থীর তথ্য</td></tr>
+          <tr><td>রোল</td><td>${toBnDigits(row["roll"] || "-")}</td></tr>
+          <tr><td>নাম</td><td>${row["name"] || "-"}</td></tr>
+          ${father ? `<tr><td>পিতার নাম</td><td>${father}</td></tr>` : ""}
+          <tr><td>মোট পূর্ণমান</td><td>${toBnDigits(s.totalMax)}</td></tr>
+          <tr><td>মোট প্রাপ্ত নম্বর</td><td>${toBnDigits(s.totalObtained)}</td></tr>
+          <tr><td>মেধাস্থান</td><td>${meritText}${showExcellent ? ' <span class="ms-badge">🌟 Excellent</span>' : ""}</td></tr>
+        </table>
+        ${noGrade ? "" : `<table class="ms-grade"><tr><th>গ্রেড</th><th>নম্বর</th><th>পয়েন্ট</th></tr>${gradeRows}</table>`}
+      </div>
+
+      <table class="ms-marks">
+        <tr>
+          <th>বিষয়ের নাম</th><th>MT2</th><th>সেমিস্টার</th><th>প্রাপ্ত<br>নম্বর</th>
+          <th>গ্রেড<br>পয়েন্ট</th><th>লেটার<br>গ্রেড</th><th>গ্রেড পয়েন্ট গড়<br>(জিপিএ)</th>
+        </tr>
+        ${subjectRows}
+      </table>
+
+      <div class="ms-remarks"><b>মন্তব্য:</b> ${remarks}</div>
+
+      <div class="ms-sign">
+        <div>${signImg(getTeacherSign(row), "ms-sign-teacher")}<span class="ms-sign-line">শ্রেণি শিক্ষক</span></div>
+        <div><span class="ms-sign-line">অভিভাবক</span></div>
+        <div>${signImg(typeof PRINCIPAL_SIGN !== "undefined" ? PRINCIPAL_SIGN : "", "ms-sign-principal")}<span class="ms-sign-line">অধ্যক্ষ</span></div>
+      </div>
+
+      <div class="ms-footer">
+        <span class="ms-qr">
+          <img src="https://api.qrserver.com/v1/create-qr-code/?size=${Math.max(180, Math.round(sizeCfg().qr * 3))}x${Math.max(180, Math.round(sizeCfg().qr * 3))}&margin=0&data=${encodeURIComponent(getVerifyUrl(row))}" alt="QR">
+          <span>মার্কশিট যাচাই করতে QR কোড স্ক্যান করুন<br><small>${(typeof SITE_URL !== "undefined" && SITE_URL) || location.origin}</small></span>
+        </span>
+        <span>${issueTimestamp()}</span>
+      </div>
+    </div>
+  </div>`;
 }
 
-// ============ ডেটা লোড (একাধিক শীট থেকে) ============
+
+// ============ এক পেইজে ফিট ============
+// প্রতিটা মার্কশিটের আসল উচ্চতা A4 লেআউটে মেপে দেখে; এক পেইজের চেয়ে বড় হলে
+// প্রিন্টে কতটা ছোট করতে হবে (--fit) সেটা বসিয়ে দেয়। ফলে কখনো ২ পেইজ হবে না।
+const A4_CONTENT_PX = 276 * 96 / 25.4; // প্রিন্টে মার্কশিটের উচ্চতা (276mm)
+function fitReportsToA4(root){
+  (root || document).querySelectorAll(".report-outer").forEach(outer => {
+    const inner = outer.querySelector(".report-inner");
+    if(!inner) return;
+    outer.classList.add("a4-mode");
+    const prevMin = inner.style.minHeight;
+    inner.style.minHeight = "0";
+    const natural = inner.scrollHeight;
+    inner.style.minHeight = prevMin;
+    outer.classList.remove("a4-mode");
+    const fit = natural > A4_CONTENT_PX ? Math.max(0.5, (A4_CONTENT_PX / natural) * 0.98) : 1;
+    outer.style.setProperty("--fit", fit.toFixed(4));
+  });
+}
+function refitAll(){ fitReportsToA4(reportContainer); fitReportsToA4(adminPrintArea); }
+if(document.fonts && document.fonts.ready) document.fonts.ready.then(refitAll);
+window.addEventListener("beforeprint", refitAll);
+
+// ============ ডেটা লোড (একাধিক শীট) ============
 function parseOneSheet(url){
-  return new Promise((resolve) => {
+  return new Promise(resolve => {
     let done = false;
-
-    // নেটওয়ার্ক স্লো/আটকে গেলে যাতে চিরকাল "লোড হচ্ছে..." দেখিয়ে না থাকে,
-    // তাই একটি টাইমআউট (২৫ সেকেন্ড) রাখা হলো
-    const timer = setTimeout(() => {
-      if(done) return;
-      done = true;
-      resolve([]);
-    }, 25000);
-
+    const finish = rows => { if(done) return; done = true; clearTimeout(timer); resolve(rows); };
+    const timer = setTimeout(() => finish([]), 25000); // নেট স্লো হলে ২৫ সেকেন্ড পর থেমে যাবে
     Papa.parse(url, {
-      download: true,
-      header: true,
-      skipEmptyLines: true,
-      complete: function(results){
-        if(done) return;
-        done = true;
-        clearTimeout(timer);
-        const rows = results.data.map(row => {
-          const clean = {};
-          Object.keys(row).forEach(k => clean[norm(k)] = String(row[k] || "").trim());
-          return clean;
-        });
-        resolve(rows);
-      },
-      error: function(){
-        if(done) return;
-        done = true;
-        clearTimeout(timer);
-        resolve([]); // এই শীটে সমস্যা হলে বাকিগুলো লোড হতে থাকুক
-      }
+      download: true, header: true, skipEmptyLines: true,
+      complete: res => finish(res.data.map(r => {
+        const c = {};
+        Object.keys(r).forEach(k => c[norm(k)] = String(r[k] || "").trim());
+        return c;
+      })),
+      error: () => finish([])
     });
   });
 }
 
 const DATA_CACHE_KEY = "reportCardDataCache_v1";
-
 async function loadData(){
-  const validUrls = (SHEET_CSV_URLS || []).filter(u => u && !u.includes("PASTE_"));
+  const urls = (SHEET_CSV_URLS || []).filter(u => u && !u.includes("PASTE_"));
+  if(!urls.length){ classSelect.innerHTML = `<option value="">⚠️ config.js এ শীট লিংক বসান</option>`; return; }
 
-  if(validUrls.length === 0){
-    classSelect.innerHTML = `<option value="">⚠️ config.js এ শীট লিংক বসান</option>`;
-    return;
-  }
-
-  // আগে সফলভাবে লোড হওয়া ডেটা ক্যাশে থাকলে সাথে সাথে সেটা দেখানো হচ্ছে,
-  // যাতে প্রতিবার Google Sheet থেকে ফ্রেশ ডেটা আসা পর্যন্ত "লোড হচ্ছে..."
-  // দেখিয়ে বসে থাকতে না হয় — পেছনে পেছনে আসল ডেটা লোড হয়ে সাইলেন্টলি
-  // আপডেট হয়ে যাবে
+  // আগের লোড করা ডেটা থাকলে সাথে সাথে দেখানো হয়, পেছনে নতুন ডেটা এসে চুপচাপ আপডেট করে দেয়
   let hasCache = false;
   try{
-    const cached = localStorage.getItem(DATA_CACHE_KEY);
-    if(cached){
-      const cachedRows = JSON.parse(cached);
-      if(Array.isArray(cachedRows) && cachedRows.length){
-        allRows = cachedRows;
-        calculateMeritForAllClasses();
-        populateClasses(classSelect);
-        populateClasses(adminClassSelect, true);
-        hasCache = true;
-      }
+    const cached = JSON.parse(localStorage.getItem(DATA_CACHE_KEY) || "null");
+    if(Array.isArray(cached) && cached.length){
+      allRows = cached;
+      calculateMeritForAllClasses();
+      populateClasses(classSelect);
+      populateClasses(adminClassSelect, true);
+      hasCache = true;
     }
-  }catch(e){ /* ক্যাশ পড়তে সমস্যা হলে সাধারণ ফ্লো চলবে */ }
+  }catch(e){}
+  if(!hasCache) classSelect.innerHTML = `<option value="">লোড হচ্ছে...</option>`;
 
-  if(!hasCache){
-    classSelect.innerHTML = `<option value="">লোড হচ্ছে...</option>`;
+  const fresh = (await Promise.all(urls.map(parseOneSheet))).flat();
+  if(!fresh.length){
+    if(!hasCache) classSelect.innerHTML = `<option value="">⚠️ লোড ব্যর্থ হয়েছে, নিচে ক্লিক করুন</option><option value="__retry__">🔄 আবার চেষ্টা করুন</option>`;
+    else setTimeout(handleVerifyLink, 0);
+    return; // পুরনো ডেটা না মুছে যা দেখানো হয়েছে সেটাই থাকবে
   }
-
-  const results = await Promise.all(validUrls.map(parseOneSheet));
-  const freshRows = results.flat();
-
-  if(freshRows.length === 0){
-    if(!hasCache){
-      classSelect.innerHTML = `<option value="">⚠️ লোড ব্যর্থ হয়েছে, নিচে ক্লিক করুন</option><option value="__retry__">🔄 আবার চেষ্টা করুন</option>`;
-    }
-    return; // ক্যাশ থেকে যা দেখানো হয়েছে সেটাই থাকুক, পুরনো তথ্য না মুছে
-  }
-
-  allRows = freshRows;
-  try{ localStorage.setItem(DATA_CACHE_KEY, JSON.stringify(freshRows)); }catch(e){}
-
+  allRows = fresh;
+  try{ localStorage.setItem(DATA_CACHE_KEY, JSON.stringify(fresh)); }catch(e){}
   calculateMeritForAllClasses();
-
   populateClasses(classSelect);
   populateClasses(adminClassSelect, true);
+  setTimeout(handleVerifyLink, 0); // QR স্ক্যান করে আসলে সরাসরি মার্কশিট দেখাবে (সবসময় নতুন ডেটা থেকে)
 }
 
-classSelect.addEventListener("change", () => {
-  if(classSelect.value === "__retry__"){
-    loadData();
-  }
-});
-
-function populateClasses(selectEl, includeAllOption){
+function populateClasses(sel, withAll){
+  const prev = sel.value;
   const classes = [...new Set(allRows.map(r => r["class"]).filter(Boolean))];
-  if(classes.length === 0){
-    selectEl.innerHTML = `<option value="">কোনো ক্লাস পাওয়া যায়নি</option>`;
-    return;
-  }
-  let optionsHTML = classes.map(c => `<option value="${c}">${c}</option>`).join("");
-  if(includeAllOption){
-    optionsHTML = `<option value="__all__">সব ক্লাস</option>` + optionsHTML;
-  }
-  selectEl.innerHTML = optionsHTML;
+  if(!classes.length){ sel.innerHTML = `<option value="">কোনো ক্লাস পাওয়া যায়নি</option>`; return; }
+  sel.innerHTML = (withAll ? `<option value="__all__">সব ক্লাস</option>` : "") +
+    classes.map(c => `<option value="${c}">${c}</option>`).join("");
+  if(prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
 }
 
-function showStatus(msg){
-  statusMsg.textContent = msg;
+// ============ সার্চ ============
+// ============ ফলাফল প্রকাশ নিয়ন্ত্রণ ============
+// config.js-এ RESULT_PUBLISHED = false থাকলে সাধারণ মানুষ রেজাল্ট দেখতে পারবে না,
+// শুধু এডমিন লগইন করে দেখতে/প্রিন্ট করতে পারবে। true করলেই সবাই দেখতে পারবে।
+function isAdminSession(){
+  try{ return sessionStorage.getItem("sotota_admin") === "1"; }catch(e){ return false; }
+}
+function resultsOpen(){
+  const published = typeof RESULT_PUBLISHED === "undefined" ? true : RESULT_PUBLISHED;
+  return published || isAdminSession();
+}
+function notPublishedMsg(){
+  return typeof RESULT_NOT_PUBLISHED_MSG !== "undefined" && RESULT_NOT_PUBLISHED_MSG
+    ? RESULT_NOT_PUBLISHED_MSG : "⏳ ফলাফল এখনো প্রকাশিত হয়নি। প্রকাশের পর এখানে দেখতে পারবেন।";
+}
+function showPublishState(){
+  const published = typeof RESULT_PUBLISHED === "undefined" ? true : RESULT_PUBLISHED;
+  const note = $("publishNote");
+  if(!note) return;
+  if(published){ note.classList.add("hidden"); return; }
+  note.textContent = isAdminSession()
+    ? "🔒 এডমিন প্রিভিউ: ফলাফল এখনো সবার জন্য খোলা হয়নি — শুধু আপনি দেখতে পারছেন।"
+    : notPublishedMsg();
+  note.className = "publish-note " + (isAdminSession() ? "admin" : "");
 }
 
-// ============ একক শিক্ষার্থী সার্চ ============
 function searchResult(){
-  const cls = classSelect.value;
-  const roll = rollInput.value.trim();
-
-  showStatus("");
-
-  if(!cls){ showStatus("অনুগ্রহ করে শ্রেণী নির্বাচন করুন"); return; }
-  if(!roll){ showStatus("অনুগ্রহ করে রোল নম্বর দিন"); return; }
-
+  const cls = classSelect.value, roll = rollInput.value.trim();
+  statusMsg.textContent = "";
+  if(!resultsOpen()){ statusMsg.textContent = notPublishedMsg(); return; }
+  if(!cls){ statusMsg.textContent = "অনুগ্রহ করে শ্রেণী নির্বাচন করুন"; return; }
+  if(!roll){ statusMsg.textContent = "অনুগ্রহ করে রোল নম্বর দিন"; return; }
   const match = allRows.find(r => norm(r["class"]) === norm(cls) && r["roll"] === roll);
-
-  if(!match){
-    showStatus("এই রোল নম্বরের কোনো ফলাফল পাওয়া যায়নি");
-    return;
-  }
-
+  if(!match){ statusMsg.textContent = "এই রোল নম্বরের কোনো ফলাফল পাওয়া যায়নি"; return; }
   currentRow = match;
   reportContainer.innerHTML = buildReportCardHTML(match);
   goToPage("resultPage");
+  fitReportsToA4(reportContainer);
 }
 
-// ============ পেইজ নেভিগেশন ============
-function goToPage(pageId){
+function goToPage(id){
   document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
-  document.getElementById(pageId).classList.add("active");
+  $(id).classList.add("active");
   window.scrollTo(0, 0);
 }
 
-// ============ পরীক্ষার রুটিন ============
+// ============ রুটিন ============
 function buildRoutineHTML(){
-  if(typeof ROUTINE_INFO === "undefined"){
-    return `<p class="status-msg">রুটিন এখনো যোগ করা হয়নি।</p>`;
-  }
-
-  const theadHTML = `<th>শ্রেণি</th><th>সময়</th>` +
-    ROUTINE_INFO.dates.map(d => `<th>${d.date}<br>${d.day}</th>`).join("");
-
-  const rowsHTML = ROUTINE_INFO.classes.map(cls => {
-    const cells = cls.subjects.map(s => `<td>${s ? s : "-"}</td>`).join("");
-    return `<tr><td class="subj-name">${cls.name}</td><td>${cls.time}</td>${cells}</tr>`;
-  }).join("");
-
-  const rulesHTML = ROUTINE_INFO.rules.map(r => `<li>${r}</li>`).join("");
-
+  if(typeof ROUTINE_INFO === "undefined") return `<p class="status-msg">রুটিন এখনো যোগ করা হয়নি।</p>`;
+  const head = `<th>শ্রেণি</th><th>সময়</th>` + ROUTINE_INFO.dates.map(d => `<th>${d.date}<br>${d.day}</th>`).join("");
+  const body = ROUTINE_INFO.classes.map(c =>
+    `<tr><td class="subj-name">${c.name}</td><td>${c.time}</td>${c.subjects.map(s => `<td>${s || "-"}</td>`).join("")}</tr>`).join("");
   return `
-    <div class="routine-header">
-      <h2>${SCHOOL_INFO.name}</h2>
-      <p class="routine-title">${ROUTINE_INFO.title}</p>
-    </div>
-    <div class="table-scroll">
-      <table class="routine-table">
-        <thead><tr>${theadHTML}</tr></thead>
-        <tbody>${rowsHTML}</tbody>
-      </table>
-    </div>
-    <div class="routine-rules">
-      <h3>নিয়মাবলীঃ</h3>
-      <ol>${rulesHTML}</ol>
-    </div>
-  `;
+    <div class="routine-header"><h2>${SCHOOL_INFO.name}</h2><p class="routine-title">${ROUTINE_INFO.title}</p></div>
+    <div class="table-scroll"><table class="routine-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
+    <div class="routine-rules"><h3>নিয়মাবলীঃ</h3><ol>${ROUTINE_INFO.rules.map(r => `<li>${r}</li>`).join("")}</ol></div>`;
 }
 
-function showRoutine(){
-  routineContainer.innerHTML = buildRoutineHTML();
-  goToPage("routinePage");
-}
-
-// ============ এডমিন প্যানেল ============
-function adminLogin_check(){
-  const entered = adminPassword.value.trim();
-  if(entered === ADMIN_PASSWORD){
-    isAdminLoggedIn = true;
+// ============ এডমিন ============
+function adminLoginCheck(){
+  if(adminPassword.value.trim() === ADMIN_PASSWORD){
     adminLogin.classList.add("hidden");
     adminControls.classList.remove("hidden");
     adminLoginMsg.textContent = "";
-  } else {
-    adminLoginMsg.textContent = "ভুল পাসওয়ার্ড";
-  }
+    try{ sessionStorage.setItem("sotota_admin", "1"); }catch(e){}
+    showPublishState();
+  } else adminLoginMsg.textContent = "ভুল পাসওয়ার্ড";
 }
 
 function adminPrintAll(){
   const cls = adminClassSelect.value;
   if(!cls){ adminStatusMsg.textContent = "অনুগ্রহ করে শ্রেণী নির্বাচন করুন"; return; }
-
-  const rows = cls === "__all__"
-    ? allRows
-    : allRows.filter(r => norm(r["class"]) === norm(cls));
-
-  if(rows.length === 0){
-    adminStatusMsg.textContent = "এই ক্লাসে কোনো শিক্ষার্থী পাওয়া যায়নি";
-    adminPrintArea.innerHTML = "";
-    return;
-  }
-
-  adminStatusMsg.textContent = `${toBnDigits(rows.length)} টি রেজাল্ট কার্ড তৈরি হয়েছে — প্রিন্ট ডায়ালগ খুলছে...`;
-  adminPrintArea.innerHTML = rows.map(row => `<div class="print-page">${buildReportCardHTML(row)}</div>`).join("");
-
+  const rows = cls === "__all__" ? allRows : allRows.filter(r => norm(r["class"]) === norm(cls));
+  if(!rows.length){ adminStatusMsg.textContent = "এই ক্লাসে কোনো শিক্ষার্থী পাওয়া যায়নি"; adminPrintArea.innerHTML = ""; return; }
+  adminStatusMsg.innerHTML = `${toBnDigits(rows.length)} টি মার্কশিট তৈরি হয়েছে — প্রিন্ট ডায়ালগ খুলছে...`;
+  adminPrintArea.innerHTML = rows.map(r => `<div class="print-page">${buildReportCardHTML(r)}</div>`).join("");
+  const mode = document.querySelector('input[name="adminPrintMode"]:checked');
+  adminPrintArea.classList.toggle("grayscale-print", !!mode && mode.value === "bw");
+  fitReportsToA4(adminPrintArea);
   setTimeout(() => window.print(), 300);
 }
 
-// ============ নিজের রেজাল্ট কার্ড PDF ডাউনলোড ============
+// ============ PDF ডাউনলোড ============
 async function downloadCurrentReportPDF(){
-  if(!currentRow){ return; }
-
+  if(!currentRow) return;
   downloadBtn.disabled = true;
   downloadStatus.style.color = "var(--muted)";
   downloadStatus.textContent = "PDF তৈরি হচ্ছে, একটু অপেক্ষা করুন...";
-
   try{
     const target = reportContainer.querySelector(".report-outer");
-
-    // পেইজ স্ক্রল করা অবস্থায় html2canvas প্রায়ই কনটেন্ট কেটে/ফাঁকা রেখে ক্যাপচার করে,
-    // তাই ক্যাপচারের আগে টপে স্ক্রল করে নেওয়া হচ্ছে
     window.scrollTo(0, 0);
+    if(document.fonts && document.fonts.ready) await document.fonts.ready;
+    await Promise.all([...target.querySelectorAll("img")].map(img => img.complete ? null :
+      new Promise(r => { img.addEventListener("load", r, {once:true}); img.addEventListener("error", r, {once:true}); })));
 
-    // ফন্ট ও ছবি সম্পূর্ণ লোড না হলে অংশবিশেষ ফাঁকা/অসম্পূর্ণ আসতে পারে
-    if (document.fonts && document.fonts.ready) {
-      await document.fonts.ready;
-    }
-    const imgs = target.querySelectorAll("img");
-    await Promise.all(Array.from(imgs).map(img => {
-      if (img.complete) return Promise.resolve();
-      return new Promise(resolve => {
-        img.addEventListener("load", resolve, { once: true });
-        img.addEventListener("error", resolve, { once: true });
-      });
-    }));
+    // PDF সবসময় A4 ডেস্কটপ লেআউটে হবে (মোবাইলেও) — ক্যাপচারের সময় সাময়িকভাবে ৭৯৪px চওড়া
+    target.classList.add("a4-mode");
+    const canvas = await html2canvas(target, { scale: 2, backgroundColor: "#ffffff", useCORS: true,
+      allowTaint: true, logging: false, scrollX: 0, scrollY: 0, windowWidth: 900 });
+    target.classList.remove("a4-mode");
 
-    const canvas = await html2canvas(target, {
-      scale: 2,
-      backgroundColor: "#ffffff",
-      useCORS: true,
-      allowTaint: true,
-      logging: false,
-      scrollX: 0,
-      scrollY: -window.scrollY,
-      windowWidth: document.documentElement.scrollWidth,
-      windowHeight: target.scrollHeight,
-      width: target.scrollWidth,
-      height: target.scrollHeight
-    });
-
-    const imgData = canvas.toDataURL("image/png");
     const { jsPDF } = window.jspdf;
-    const pdf = new jsPDF({
-      orientation: "portrait",
-      unit: "mm",
-      format: "a4"
-    });
-    const pageWidth = pdf.internal.pageSize.getWidth();
-    const pageHeight = pdf.internal.pageSize.getHeight();
-    const imgRatio = canvas.height / canvas.width;
-
-    // সবসময় ১ পেইজেই বসাতে হবে — কনটেন্ট লম্বা হলে স্প্লিট না করে
-    // পুরো ছবিটাকে অনুপাত ঠিক রেখে ছোট করে (scale down) একটি মাত্র পেইজে ফিট করানো হচ্ছে
-    let renderWidth = pageWidth;
-    let renderHeight = pageWidth * imgRatio;
-
-    if (renderHeight > pageHeight) {
-      renderHeight = pageHeight;
-      renderWidth = pageHeight / imgRatio;
-    }
-
-    const x = (pageWidth - renderWidth) / 2;
-    const y = (pageHeight - renderHeight) / 2;
-    pdf.addImage(imgData, "PNG", x, y, renderWidth, renderHeight);
+    const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+    const pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight();
+    let w = pw, h = pw * canvas.height / canvas.width;
+    if(h > ph){ h = ph; w = ph * canvas.width / canvas.height; } // এক পেইজে ফিট
+    pdf.addImage(canvas.toDataURL("image/png"), "PNG", (pw - w) / 2, (ph - h) / 2, w, h);
 
     const name = (currentRow["name"] || "student").replace(/[^\w\u0980-\u09FF]+/g, "_");
-    const roll = currentRow["roll"] || "";
-    pdf.save(`${name}_Roll-${roll}_Result.pdf`);
-
+    pdf.save(`${name}_Roll-${currentRow["roll"] || ""}_Result.pdf`);
     downloadStatus.style.color = "#0a8a4a";
     downloadStatus.textContent = "✅ ডাউনলোড সম্পন্ন হয়েছে!";
-  } catch(err){
+  } catch(e){
     downloadStatus.style.color = "var(--red)";
     downloadStatus.textContent = "দুঃখিত, PDF তৈরি করা যায়নি। আবার চেষ্টা করুন।";
   } finally {
+    const t = reportContainer.querySelector(".report-outer");
+    if(t) t.classList.remove("a4-mode");
     downloadBtn.disabled = false;
   }
 }
 
-// ============ A4 প্রিন্ট লেআউট ============
-// বিষয় বেশি হলে পুরো কার্ডকে ছোট না করে শুধু Grade Sheet-এর সারি ঘন করা হয়।
-// ফলে ৫টি বিষয় আর ১৫টি বিষয়—দুই ক্ষেত্রেই কার্ডের হেডার, তথ্য, স্বাক্ষর ও ফুটারের
-// আকার/অবস্থান একই থাকে। CSS-এর subjects-12/15/18 density class টেবিলকে মানিয়ে দেয়।
-function resetPrintCardFit(){
-  document.querySelectorAll("#reportContainer .report-outer, #adminPrintArea .report-outer")
-    .forEach(card => {
-      card.style.transform = "";
-      card.style.marginBottom = "";
-      card.style.transformOrigin = "";
-    });
-}
-
-window.addEventListener("beforeprint", resetPrintCardFit);
-window.addEventListener("afterprint", resetPrintCardFit);
-
-// ============ ইভেন্ট লিসেনার ============
+// ============ ইভেন্ট ============
+classSelect.addEventListener("change", () => { if(classSelect.value === "__retry__") loadData(); });
 searchBtn.addEventListener("click", searchResult);
 rollInput.addEventListener("keydown", e => { if(e.key === "Enter") searchResult(); });
 printBtn.addEventListener("click", () => window.print());
 downloadBtn.addEventListener("click", downloadCurrentReportPDF);
-document.getElementById("backBtn").addEventListener("click", () => goToPage("searchPage"));
-
-if (viewRoutineBtn) viewRoutineBtn.addEventListener("click", showRoutine);
-if (routineBackBtn) routineBackBtn.addEventListener("click", () => goToPage("searchPage"));
-routinePrintBtn.addEventListener("click", () => window.print());
-
-adminBackBtn.addEventListener("click", () => {
-  history.replaceState(null, "", window.location.pathname);
+$("backBtn").addEventListener("click", () => {
+  $("verifyBanner").classList.add("hidden");
+  history.replaceState(null, "", location.pathname);
   goToPage("searchPage");
 });
-adminLoginBtn.addEventListener("click", adminLogin_check);
-adminPassword.addEventListener("keydown", e => { if(e.key === "Enter") adminLogin_check(); });
+
+// ============ QR যাচাই ============
+// লিংকে ?verify=সিরিয়াল (বা ?class=..&roll=..) থাকলে শীট থেকে আসল মার্কশিট খুঁজে দেখায়
+function handleVerifyLink(){
+  const q = new URLSearchParams(location.search);
+  const serial = (q.get("verify") || "").trim();
+  const cls = (q.get("class") || "").trim(), roll = (q.get("roll") || "").trim();
+  if(!serial && !(cls && roll)) return;
+  if(!resultsOpen()){ statusMsg.textContent = notPublishedMsg(); goToPage("searchPage"); return; }
+
+  const match = serial
+    ? allRows.find(r => getSerialNo(r).toLowerCase() === serial.toLowerCase())
+    : allRows.find(r => norm(r["class"]) === norm(cls) && r["roll"] === roll);
+  const banner = $("verifyBanner");
+
+  if(!match){
+    statusMsg.textContent = `⚠️ ${serial ? "এই সিরিয়াল নম্বরের (" + serial + ")" : "এই শ্রেণী ও রোলের"} কোনো মার্কশিট পাওয়া যায়নি। মার্কশিটটি আসল কিনা স্কুলে যোগাযোগ করে নিশ্চিত হোন।`;
+    goToPage("searchPage");
+    return;
+  }
+
+  currentRow = match;
+  reportContainer.innerHTML = buildReportCardHTML(match);
+  banner.innerHTML = `✅ <b>যাচাই করা হয়েছে:</b> এটি স্কুলের ওয়েবসাইটে সংরক্ষিত আসল ফলাফল${serial ? " (মার্কশিট নং " + serial + ")" : ""}। আপনার হাতের মার্কশিটের নাম, নম্বর ও জিপিএ নিচের সাথে মিলিয়ে দেখুন — না মিললে মার্কশিটটি পরিবর্তিত বা জাল।`;
+  banner.classList.remove("hidden");
+  goToPage("resultPage");
+  fitReportsToA4(reportContainer);
+}
+routinePrintBtn.addEventListener("click", () => window.print());
+adminBackBtn.addEventListener("click", () => { history.replaceState(null, "", location.pathname); goToPage("searchPage"); });
+adminLoginBtn.addEventListener("click", adminLoginCheck);
+adminPassword.addEventListener("keydown", e => { if(e.key === "Enter") adminLoginCheck(); });
 adminPrintBtn.addEventListener("click", adminPrintAll);
+$("adminSearchBtn").addEventListener("click", () => {
+  history.replaceState(null, "", location.pathname);
+  goToPage("searchPage");
+});
+// আগে লগইন করা থাকলে (এই ট্যাবে) এডমিন প্যানেল সরাসরি খোলা থাকবে
+if(isAdminSession()){ adminLogin.classList.add("hidden"); adminControls.classList.remove("hidden"); }
+showPublishState();
 
-// হ্যাশ থেকে অতিরিক্ত স্পেস/কেস ভিন্নতা সহনীয় করার জন্য ছোট হেল্পার
-function currentHash(){
-  return (window.location.hash || "").trim().toLowerCase();
-}
-
-// গোপন এডমিন এন্ট্রি: ইউআরএল এর শেষে #admin জুড়ে দিলে এডমিন পেইজ খুলবে
-// কোনো দৃশ্যমান বাটন বা লিংক নেই
-function checkSecretAdminEntry(){
-  if(currentHash() === "#admin"){
-    goToPage("adminPage");
-  }
-}
-window.addEventListener("hashchange", checkSecretAdminEntry);
-
-// #routine দিয়ে সরাসরি রুটিন পেইজ খোলার জন্য (যেমনঃ index.html থেকে "পরীক্ষার রুটিন" বাটনে চাপ দিলে)
-function checkRoutineEntry(){
-  if(currentHash() === "#routine"){
-    showRoutine();
-  }
-}
-window.addEventListener("hashchange", checkRoutineEntry);
-
-// পেইজ প্রথমবার লোড হওয়ার সময় হ্যাশ অনুযায়ী সঠিক পেইজ দেখানো (একবার এখনই,
-// এবং window "load" ইভেন্টেও আরেকবার — যাতে ধীর নেটওয়ার্ক/ক্যাশ পরিস্থিতিতেও
-// রুটিন/এডমিন পেইজ ঠিকমতো খোলে)
+// হ্যাশ অনুযায়ী পেইজ: portal.html#routine → রুটিন, portal.html#admin → এডমিন (গোপন, কোনো বাটন নেই)
+function showRoutine(){ routineContainer.innerHTML = buildRoutineHTML(); goToPage("routinePage"); }
+function currentHash(){ return (location.hash || "").trim().toLowerCase(); }
+function checkSecretAdminEntry(){ if(currentHash() === "#admin") goToPage("adminPage"); }
+function checkRoutineEntry(){ if(currentHash() === "#routine") showRoutine(); }
+window.addEventListener("hashchange", () => { checkSecretAdminEntry(); checkRoutineEntry(); });
 checkSecretAdminEntry();
 checkRoutineEntry();
-window.addEventListener("load", () => {
-  checkSecretAdminEntry();
-  checkRoutineEntry();
-});
 
 loadData();
+
+// ============ অ্যাপ ইন্সটল (PWA) ============
+let deferredInstall = null;
+window.addEventListener("beforeinstallprompt", e => {
+  e.preventDefault(); deferredInstall = e; $("installBtn").classList.remove("hidden");
+});
+$("installBtn").addEventListener("click", async () => {
+  if(!deferredInstall) return;
+  deferredInstall.prompt();
+  await deferredInstall.userChoice;
+  deferredInstall = null;
+  $("installBtn").classList.add("hidden");
+});
+window.addEventListener("appinstalled", () => $("installBtn").classList.add("hidden"));
+// iPhone/iPad (Safari) এ ইন্সটল বাটন নেই — তাই নির্দেশনা দেখাবে (অ্যাপ হিসেবে খোলা থাকলে দেখাবে না)
+const isStandalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+if(/iphone|ipad|ipod/i.test(navigator.userAgent) && !isStandalone) $("iosHint").classList.remove("hidden");
+if("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
