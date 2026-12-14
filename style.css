@@ -232,3 +232,20 @@ body{background:linear-gradient(160deg,#f4f8f6 0%,#e9f1ee 45%,#e3edea 100%);min-
   .card{padding:40px;}
   .card-title{font-size:1.5rem;}
 }
+/* SLNo - Simple Design */
+.ms-serial {
+  border: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+  color: #666 !important;
+  font-size: 11px !important;
+  text-align: right;
+  box-shadow: none !important;
+}
+
+.ms-serial b {
+  display: inline !important;
+  color: #666 !important;
+  font-size: 12px !important;
+  font-weight: 400 !important;
+}
