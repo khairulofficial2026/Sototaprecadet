@@ -2,11 +2,17 @@
 <html lang="bn">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>সততা প্রি ক্যাডেট স্কুল | ফলাফল পোর্টাল</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Baloo+Da+2:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Tiro+Bangla:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1a9c5b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ফলাফল">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="preload" href="SolaimanLipi.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 
@@ -17,7 +23,7 @@
 
       <section class="card search-card no-print">
         <div class="card-title">
-          <span class="star">★</span>২য় সেমিস্টার পরীক্ষার ফলাফল 
+          <span class="star">★</span>২য় সেমিস্টার পরীক্ষার ফলাফল
         </div>
 
         <label class="field-label" for="classSelect">শ্রেণী নির্বাচন করুন (SELECT CLASS)</label>
@@ -33,27 +39,32 @@
         </button>
 
         <p id="statusMsg" class="status-msg"></p>
+        <p id="publishNote" class="publish-note hidden"></p>
+
+        <button id="installBtn" class="btn-secondary hidden"><span class="icon">📲</span> ফোনে অ্যাপ হিসেবে ইন্সটল করুন</button>
+        <p id="iosHint" class="install-hint hidden">iPhone এ: নিচের Share (⬆️) বাটনে চাপ দিয়ে “Add to Home Screen” বেছে নিন।</p>
       </section>
     </main>
   </div>
 
-  <!-- ============ পেইজ ২: রেজাল্ট পেইজ (একক শিক্ষার্থী) ============ -->
+  <!-- ============ পেইজ ২: মার্কশিট (একক শিক্ষার্থী) ============ -->
   <div id="resultPage" class="page">
     <main class="wrap wrap-report">
       <button id="backBtn" class="btn-back no-print">← আবার খুঁজুন</button>
 
       <section class="card result-card">
+        <div id="verifyBanner" class="verify-banner no-print hidden"></div>
         <div id="reportContainer"></div>
         <div class="result-actions no-print">
           <button id="downloadBtn" class="btn-primary">⬇️ ডাউনলোড করুন (PDF)</button>
           <button id="printBtn" class="btn-secondary">🖨️ প্রিন্ট করুন</button>
         </div>
-        <p id="downloadStatus" class="status-msg"></p>
+        <p id="downloadStatus" class="status-msg no-print"></p>
       </section>
     </main>
   </div>
 
-  <!-- ============ পেইজ ৩: পরীক্ষার রুটিন ============ -->
+  <!-- ============ পেইজ ৩: পরীক্ষার রুটিন (portal.html#routine) ============ -->
   <div id="routinePage" class="page">
     <main class="wrap wrap-report">
       <a href="index.html" id="routineBackBtn" class="btn-back no-print">← মূল পেইজে ফিরে যান</a>
@@ -67,7 +78,7 @@
     </main>
   </div>
 
-  <!-- ============ পেইজ ৪: এডমিন প্যানেল (গোপন - URL এর শেষে #admin দিলে খুলবে) ============ -->
+  <!-- ============ পেইজ ৪: এডমিন প্যানেল (গোপন — URL এর শেষে #admin দিলে খুলবে) ============ -->
   <div id="adminPage" class="page">
     <main class="wrap">
       <button id="adminBackBtn" class="btn-back no-print">← মূল পেইজে ফিরে যান</button>
@@ -83,16 +94,22 @@
       </section>
 
       <section id="adminControls" class="card search-card no-print hidden">
-        <div class="card-title">🖨️ সব রেজাল্ট কার্ড প্রিন্ট করুন</div>
+        <div class="card-title">🖨️ সব মার্কশিট প্রিন্ট করুন</div>
 
         <label class="field-label" for="adminClassSelect">শ্রেণী নির্বাচন করুন</label>
         <select id="adminClassSelect" class="input">
           <option value="">লোড হচ্ছে...</option>
         </select>
 
+        <div class="print-mode-choice">
+          <label><input type="radio" name="adminPrintMode" value="color" checked> রঙিন</label>
+          <label><input type="radio" name="adminPrintMode" value="bw"> সাদা-কালো</label>
+        </div>
+
         <button id="adminPrintBtn" class="btn-primary">
-          <span class="icon">🖨️</span> রেজাল্ট কার্ড তৈরি করুন
+          <span class="icon">🖨️</span> মার্কশিট তৈরি করুন
         </button>
+        <button id="adminSearchBtn" class="btn-secondary"><span class="icon">🔍</span> একজনের রেজাল্ট দেখুন (প্রিভিউ)</button>
 
         <p id="adminStatusMsg" class="status-msg"></p>
       </section>
@@ -105,7 +122,7 @@
        যাতে "রুটিন" এ ক্লিক করলে প্রথমে সার্চ পেইজ ফ্ল্যাশ না করে) -->
   <script>
     (function(){
-      var hash = window.location.hash;
+      var hash = (window.location.hash || "").toLowerCase();
       var pageId = "searchPage";
       if(hash === "#routine") pageId = "routinePage";
       else if(hash === "#admin") pageId = "adminPage";
@@ -116,7 +133,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="config.js"></script>
-<script src="script.js"></script>
+<script src="config.js?v=12"></script>
+<script src="script.js?v=12"></script>
 </body>
 </html>
