@@ -249,3 +249,12 @@ body{background:linear-gradient(160deg,#f4f8f6 0%,#e9f1ee 45%,#e3edea 100%);min-
   font-size: 12px !important;
   font-weight: 400 !important;
 }
+/* পরীক্ষার ফলাফলের শিরোনাম নীল */
+.result-title {
+  color: #1565c0 !important;
+}
+
+/* মার্কশিট লেখাটি লুকানো */
+.mark-sheet-title {
+  display: none !important;
+}
