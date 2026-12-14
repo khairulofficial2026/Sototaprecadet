@@ -242,5 +242,5 @@ const ROUTINE_INFO = {
 // ================================
 // সংখ্যার ফন্ট (true = বাংলা সংখ্যা, false = ইংরেজি সংখ্যা)
 // ================================
-const USE_BENGALI_NUMBERS = false;
+const USE_BENGALI_NUMBERS = true;
 const BENGALI_NUMBER_FONT = "hind-siliguri"; // এখন সব ফন্টই SolaimanLipi, এটা বদলানোর দরকার নেই
